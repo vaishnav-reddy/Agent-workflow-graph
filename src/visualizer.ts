@@ -92,9 +92,26 @@ export function generateMermaid(graph: DependencyGraph): string {
 export function generateHTML(graph: DependencyGraph): string {
   const stats = graphStats(graph);
 
-  // Only include connected nodes
+  // Cap edges for visualization to keep HTML file size manageable.
+  // Full data is always available in output/dependencies.json.
+  // Priority: highest confidence first, spread across entity types.
+  const MAX_VIS_EDGES = 2000;
+  const visEdgeSet: GraphEdge[] = [];
+  const perEntityBudget = Math.floor(MAX_VIS_EDGES / 10);
+  const entityBudgetCount: Record<string, number> = {};
+
+  for (const edge of [...graph.edges].sort((a, b) => b.confidence - a.confidence)) {
+    const count = entityBudgetCount[edge.entity] ?? 0;
+    if (count < perEntityBudget) {
+      visEdgeSet.push(edge);
+      entityBudgetCount[edge.entity] = count + 1;
+    }
+    if (visEdgeSet.length >= MAX_VIS_EDGES) break;
+  }
+
+  // Only include nodes that appear in the capped edge set
   const connectedNodes = new Set<string>();
-  for (const edge of graph.edges) {
+  for (const edge of visEdgeSet) {
     connectedNodes.add(edge.source);
     connectedNodes.add(edge.target);
   }
@@ -154,7 +171,7 @@ export function generateHTML(graph: DependencyGraph): string {
     });
 
   // Build vis-network edges
-  const visEdges = graph.edges.map((edge, idx) => ({
+  const visEdges = visEdgeSet.map((edge, idx) => ({
     id: idx,
     from: edge.source,
     to: edge.target,
@@ -280,7 +297,7 @@ export function generateHTML(graph: DependencyGraph): string {
         return;
       }
       const filtered = allEdges.filter(e => {
-        const original = ${JSON.stringify(graph.edges)}.find(orig => orig.source === e.from && orig.target === e.to);
+        const original = ${JSON.stringify(visEdgeSet)}.find(orig => orig.source === e.from && orig.target === e.to);
         return original && original.entity === entity;
       });
       edges.clear();
